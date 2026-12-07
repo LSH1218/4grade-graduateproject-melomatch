@@ -146,14 +146,21 @@ class EmotionAnalyzer:
                 self.audio_model.projector = torch.nn.Identity()
 
                 audio_state_dict = torch.load(audio_model_path, map_location='cpu')
-                new_state_dict = {k.replace('base_model.', ''): v for k, v in audio_state_dict.items()}
 
-                # classifier 가중치는 제외하고 로드
-                classifier_keys = [k for k in new_state_dict.keys() if 'classifier' in k]
-                for k in classifier_keys:
-                    del new_state_dict[k]
+                # 체크포인트 구조: base_model.wav2vec2.* (백본), classifier.* (학습한 7클래스 분류층 1024->7)
+                # base_model.projector / base_model.classifier 는 학습 때 쓰지 않은 층이라 제외
+                backbone_state_dict = {
+                    k[len('base_model.'):]: v for k, v in audio_state_dict.items()
+                    if k.startswith('base_model.wav2vec2.')
+                }
+                missing, _ = self.audio_model.load_state_dict(backbone_state_dict, strict=False)
+                assert set(missing) == {'classifier.weight', 'classifier.bias'}, f"음성 백본 로드 누락: {missing}"
 
-                self.audio_model.load_state_dict(new_state_dict, strict=False)
+                # 학습한 분류층 가중치 로드
+                self.audio_model.classifier.load_state_dict({
+                    'weight': audio_state_dict['classifier.weight'],
+                    'bias': audio_state_dict['classifier.bias'],
+                })
                 self.audio_model.eval()
 
                 if self.device.type == 'cuda':
@@ -919,6 +926,9 @@ class EmotionAnalyzer:
                 waveform = waveform.squeeze(0)  # Remove extra dimension
                 if len(waveform.shape) == 1:
                     waveform = waveform.unsqueeze(0)
+
+                # 학습 때(Wav2Vec2Processor)와 같은 입력 정규화: 평균 0, 분산 1
+                waveform = (waveform - waveform.mean()) / torch.sqrt(waveform.var(unbiased=False) + 1e-7)
 
                 # 장치 이동
                 waveform = waveform.to(self.device)
