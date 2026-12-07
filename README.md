@@ -34,8 +34,9 @@
 
 ### 2️⃣ 가중치 기반 감정 통합
 ```
-최종 감정 = (텍스트 감정 × 0.9) + (음성 감정 × 0.1)
+최종 감정 = softmax((텍스트 logits × 0.9) + (음성 logits × 0.1))
 ```
+- 두 모델의 softmax 전 점수(logits)를 9:1로 더한 뒤 softmax로 확률을 구해 가장 높은 감정을 선택
 - 텍스트 모델의 높은 안정성을 기반으로 주 역할 부여
 - 음성 모델은 미묘한 감정 신호 보완
 - **단일 모델 대비 12% 정확도 향상**
@@ -677,8 +678,9 @@ GUI 화면에서 실시간으로 다음 정보를 확인할 수 있습니다:
 
 **병합 공식**:
 ```
-최종 감정 점수 = 0.9 × 텍스트 점수 + 0.1 × 음성 점수
+최종 감정 확률 = softmax(0.9 × 텍스트 logits + 0.1 × 음성 logits)
 ```
+- 확률이 아니라 softmax 전 점수(logits)를 섞으므로, 두 모델의 점수 크기에 따라 실제 영향력은 정확히 9:1이 아닐 수 있음
 
 **성능 향상**:
 - **단일 모델 대비 12% 정확도 향상**
@@ -698,14 +700,15 @@ def multimodal_emotion_fusion(text_emotion, audio_emotion, weights=(0.9, 0.1)):
     텍스트와 음성 감정을 가중치 기반으로 통합
     
     Args:
-        text_emotion: 텍스트 모델 출력 확률 분포 (7차원)
-        audio_emotion: 음성 모델 출력 확률 분포 (7차원)
+        text_emotion: 텍스트 모델 출력 logits (softmax 전 점수, 7차원)
+        audio_emotion: 음성 모델 출력 logits (softmax 전 점수, 7차원)
         weights: (텍스트 가중치, 음성 가중치) = (0.9, 0.1)
     
     Returns:
         final_emotion: 최종 감정 확률 분포 (7차원)
     """
-    final_emotion = (text_emotion * weights[0]) + (audio_emotion * weights[1])
+    combined = (text_emotion * weights[0]) + (audio_emotion * weights[1])
+    final_emotion = torch.softmax(combined, dim=1)
     return final_emotion
 ```
 
